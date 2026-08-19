@@ -14,14 +14,24 @@ import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 
 export function b2bOrder () {
-  return ({ body }: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
-      const orderLinesData = body.orderLinesData || ''
+      const orderLinesData = req.body.orderLinesData || ''
+      const orderLinesDataStr = typeof orderLinesData === 'string' ? orderLinesData : JSON.stringify(orderLinesData)
+
+      if (
+        /constructor|prototype|__proto__|process|require|mainModule|global|eval|Function|exec|spawn|fork|child_process|fs|os|path/i.test(orderLinesDataStr) ||
+        /[\.\[\]]/.test(orderLinesDataStr)
+      ) {
+        next(new Error('Blocked illegal activity by ' + (req.socket?.remoteAddress || 'unknown')))
+        return
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
         vm.runInContext('safeEval(orderLinesData)', sandbox, { timeout: 2000 })
-        res.json({ cid: body.cid, orderNo: uniqueOrderNumber(), paymentDue: dateTwoWeeksFromNow() })
+        res.json({ cid: req.body.cid, orderNo: uniqueOrderNumber(), paymentDue: dateTwoWeeksFromNow() })
       } catch (err) {
         if (utils.getErrorMessage(err).match(/Script execution timed out.*/) != null) {
           challengeUtils.solveIf(challenges.rceOccupyChallenge, () => { return true })
@@ -33,7 +43,7 @@ export function b2bOrder () {
         }
       }
     } else {
-      res.json({ cid: body.cid, orderNo: uniqueOrderNumber(), paymentDue: dateTwoWeeksFromNow() })
+      res.json({ cid: req.body.cid, orderNo: uniqueOrderNumber(), paymentDue: dateTwoWeeksFromNow() })
     }
   }
 
